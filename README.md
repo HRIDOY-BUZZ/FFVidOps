@@ -1,24 +1,42 @@
-# FFVidOps (FFmpeg Video Operations)
+# FFVidOps (v0.8)
 
-**FFVidOps** is a Terminal User Interface (TUI) for Linux that simplifies complex video processing tasks. Built on top of the powerful **FFmpeg** engine, it allows users to convert video codecs, manage audio tracks, and manipulate subtitles without ever needing to memorize a command-line flag.
+**FFVidOps** is a powerful Terminal User Interface (TUI) for Linux designed to simplify advanced video processing tasks. Built by **HRIDOY-BUZZ**, it wraps the complexity of **FFmpeg** into a clean, interactive dashboard, allowing you to convert codecs, manage audio/subtitles, and process media files without typing a single command-line flag.
 
 ## 🚀 Features
 
-*   **🖥️ User-Friendly Interface:** Navigate files and options using a modern, interactive menu system.
-*   **⚡ Hardware Acceleration:** Automatically detects **Nvidia (NVENC)** and **Intel (QuickSync/VAAPI)** GPUs to speed up conversion by up to 500%. Falls back to CPU safely if no GPU is found.
-*   **🔊 Audio Management:** Simply check the audio tracks you want to **Keep**. Unchecked tracks are automatically removed.
-*   **📝 Subtitle Suite:**
-    *   **Attach:** Embed external `.srt` or `.ass` files.
-    *   **Extract:** Save internal subtitles to separate files (auto-detects format).
-    *   **Remove:** Scrub specific or all subtitles from a file.
-*   **🛡️ Non-Destructive:** Your original files are **never** touched. All output is saved to a separate `converted/` directory.
-*   **📦 Smart Containers:** Supports MKV (default) and MP4 (with automatic subtitle compatibility conversion).
+### 🖥️ Interactive Dashboard
+*   **Job Dashboard:** A split-view interface showing your **Source File Details** side-by-side with your **Target Configuration**.
+*   **Sequential Processing:** Handles complex tasks (like extracting subtitles AND converting video) as separate, sequential jobs with real-time feedback.
+*   **Smart Navigation:** Edit video, audio, or subtitle settings in any order before running the job.
+
+### ⚡ Video & Performance
+*   **Hardware Acceleration:** Automatically detects **Nvidia (NVENC)** and **Intel (QuickSync/VAAPI)** GPUs.
+    *   *Falls back to CPU safely if no GPU is found.*
+*   **Smart Codecs:**
+    *   **H.264 / H.265 (Standard):** Maintains high visual quality.
+    *   **H.264 / H.265 (Compressed):** Optimized for smaller file sizes.
+    *   **Copy Mode:** Instant stream copying (no re-encoding).
+
+### 🔊 Audio Suite
+*   **Track Selection:** "Keep All" or select specific audio tracks to preserve.
+*   **Codec Conversion:** Convert audio to **AAC** (Universal), **MP3**, or **AC3** (Dolby), or just **Copy** the original stream.
+
+### 📝 Subtitle Management
+*   **Extract:** Pull internal subtitles out to separate `.srt` or `.ass` files.
+*   **Attach:** Embed external subtitle files into your video.
+*   **Remove:** Scrub specific or all subtitle tracks from the file.
+
+### 🛡️ Safety & Reliability
+*   **Non-Destructive:** Never overwrites your original file.
+*   **Dedicated Output:** Creates a `FFVidOps_Converted` folder in the source directory.
+*   **Smart Naming:** Automatically appends `_1`, `_2`, etc., if an output file already exists to prevent accidental data loss.
+*   **Real-Time ETA:** Progress bars with time elapsed and estimated time remaining for media processing.
 
 ## 📋 Requirements
 
-*   **OS:** Linux (Ubuntu/Debian, Arch, Fedora, OpenSUSE)
+*   **OS:** Linux (Debian, Ubuntu, Arch, Fedora, OpenSUSE)
 *   **Python:** Version 3.8 or higher.
-*   **FFmpeg:** (Optional) The app will attempt to install it automatically if missing.
+*   **FFmpeg:** The app will attempt to install it automatically if missing.
 
 ## 🛠️ Installation
 
@@ -41,33 +59,33 @@ Simply run the main python script.
 python3 main.py
 ```
 
-### First Run
-On the very first launch, FFVidOps will perform a **System Health Check**:
-1.  It checks for **FFmpeg**. If missing, it will ask for `sudo` permission to install it via your package manager (apt, pacman, dnf, etc.).
-2.  It checks for required Python libraries (`InquirerPy`, `rich`). If missing, it installs them via `pip`.
+### First Run (Auto-Setup)
+On the very first launch, FFVidOps performs a self-check:
+1.  **Dependencies:** It checks for `ffmpeg`. If missing, it will ask for your permission (and `sudo` password) to install it via your system package manager.
+2.  **Libraries:** It checks for required Python libraries (`InquirerPy`, `rich`).
+    *   *Note:* If your system manages python packages externally (like newer Debian/Ubuntu), it will automatically create a local virtual environment (`.venv`) and restart itself inside it.
 
-### Operating the App
+### Workflow
 
-1.  **File Selection:** Use the arrow keys to navigate directories and `Enter` to select a video file.
-2.  **Scanning:** The app analyzes the file and displays the video codec, audio languages, and subtitle tracks found.
-3.  **Configuration:**
-    *   **Video:** Choose to "Copy" (instant) or "Convert" (H.264/H.265).
-    *   **Audio:** Press `Space` to toggle the tracks you want to **KEEP**.
-    *   **Subtitles:** Choose to Keep, Attach, Extract, or Remove.
-    *   **Container:** Select MKV or MP4.
-4.  **Review & Run:** A summary screen will show you exactly what will happen. Confirm to start the job.
+1.  **File Selection:** Browse your directories and select a video file.
+2.  **The Dashboard:** Review the file's current streams (Source) and your planned settings (Target).
+3.  **Configuration:** Use the menu to tweak:
+    *   **Video:** Codec & Compression.
+    *   **Audio:** Tracks & Codec.
+    *   **Subtitles:** Actions (Keep/Extract/Remove/Attach).
+    *   **Container:** MKV, MP4, or Keep Original.
+4.  **Run:** Execute the job. Watch the progress bar (with ETA) and see the location of generated files immediately upon completion.
+5.  **Loop:** Press any key to return to the file selector for your next task.
 
-## 📂 Project Structure
+## 📂 Output
 
-*   `main.py`: The entry point and UI logic.
-*   `builder.py`: Constructs the FFmpeg command based on your choices.
-*   `scanner.py`: Analyzes input files using `ffprobe`.
-*   `hardware.py`: Detects GPU capabilities.
-*   `dependencies.py`: Manages system installation and setup.
+All processed files are saved in:
+`[Source_Directory]/FFVidOps_Converted/`
 
 ## 🤝 Contributing
 
-Feel free to submit issues or pull requests. The core logic is separated into `builder.py` to make adding new FFmpeg features easy.
+Created by **HRIDOY-BUZZ**.
+Feel free to modify `builder.py` to add new FFmpeg recipes or `main.py` to enhance the UI.
 
 ## 📄 License
 

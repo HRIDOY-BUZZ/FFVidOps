@@ -359,15 +359,15 @@ def run_job(config, scan_data):
 
 def display_header(hardware_info):
     title = """
-    ███████ ███████ ██    ██  ██      ██  ██████  ██████   █████ 
-    ██      ██      ██    ██      ██  ██ ██    ██ ██   ██ ██     
-    █████   █████    ██  ██   ██  ██████ ██    ██ ██████   █████ 
-    ██      ██        ████    ██ ██   ██ ██    ██ ██           ██
-    ██      ██         ██     ██  ██████  ██████  ██       █████ 
+    ███████ ███████ ██    ██ ██     ██  ██████  ██████ █████ 
+    ██      ██      ██    ██        ██ ██    ██ ██  ██ ██     
+    █████   █████    ██  ██  ██ ██████ ██    ██ ██████ █████ 
+    ██      ██        ████   ██ ██  ██ ██    ██ ██        ██
+    ██      ██         ██    ██ ██████  ██████  ██     █████ 
     """
     
     content = f"[bold cyan]{title}[/bold cyan]\n"
-    content += f"[bold yellow]                  Version 0.5   |   By HRIDOY-BUZZ[/bold yellow]\n\n"
+    content += f"[bold yellow]                  Version 0.8   |   By HRIDOY-BUZZ[/bold yellow]\n\n"
     content += f"      [bold white]Hardware Detected:[/bold white] [bold green]{hardware_info.upper()}[/bold green]"
     
     rprint(Panel(Align.center(content), border_style="cyan"))
