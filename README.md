@@ -1,6 +1,6 @@
 # FFVidOps (FFmpeg Video Operations)
 
-**FFVidOps** is a professional Terminal User Interface (TUI) for Linux that simplifies complex video processing tasks. Built on top of the powerful **FFmpeg** engine, it allows users to convert video codecs, manage audio tracks, and manipulate subtitles without ever needing to memorize a command-line flag.
+**FFVidOps** is a Terminal User Interface (TUI) for Linux that simplifies complex video processing tasks. Built on top of the powerful **FFmpeg** engine, it allows users to convert video codecs, manage audio tracks, and manipulate subtitles without ever needing to memorize a command-line flag.
 
 ## 🚀 Features
 
