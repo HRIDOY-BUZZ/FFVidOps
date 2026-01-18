@@ -23,20 +23,23 @@ TextColumn = None
 BarColumn = None
 TaskProgressColumn = None
 TimeElapsedColumn = None
+TimeRemainingColumn = None
 rprint = None
 console = None
 Align = None
+Columns = None
 
 def load_ui_libs():
-    global inquirer, Choice, Separator, Console, Panel, Table, Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn, TimeElapsedColumn, rprint, console, Align
+    global inquirer, Choice, Separator, Console, Panel, Table, Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn, TimeElapsedColumn, TimeRemainingColumn, rprint, console, Align, Columns
     from InquirerPy import inquirer
     from InquirerPy.base.control import Choice
     from InquirerPy.separator import Separator
     from rich.console import Console
     from rich.panel import Panel
     from rich.table import Table
-    from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn, TimeElapsedColumn
+    from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn, TimeElapsedColumn, TimeRemainingColumn
     from rich.align import Align
+    from rich.columns import Columns
     from rich import print as rprint
     console = Console()
 
@@ -87,11 +90,19 @@ def get_file_selection(start_dir):
 
 def parse_streams(scan_data):
     if not scan_data:
-        return [], [], []
+        return [], [], [], {}
 
     video = []
     audio = []
     subs = []
+    
+    # Existing Config Summary
+    summary = {
+        "video": "N/A",
+        "audio": [],
+        "subs": [],
+        "container": scan_data.get("format", {}).get("format_name", "unknown")
+    }
     
     for stream in scan_data.get("streams", []):
         idx = stream.get("index")
@@ -108,15 +119,19 @@ def parse_streams(scan_data):
         if type_ == "video":
             width = stream.get("width")
             height = stream.get("height")
-            video.append(f"{codec.upper()} ({width}x{height})")
+            res = f"{width}x{height}"
+            video.append(f"{codec.upper()} ({res})")
+            summary["video"] = f"{codec.upper()} ({res})"
         elif type_ == "audio":
             channels = stream.get("channels", "?")
             label += f" [{channels}ch]"
             audio.append({"name": label, "value": idx})
+            summary["audio"].append(f"{lang.upper()} {codec.upper()} {channels}ch")
         elif type_ == "subtitle":
             subs.append({"name": label, "value": idx, "codec": codec})
+            summary["subs"].append(f"{lang.upper()} ({codec})")
 
-    return video, audio, subs
+    return video, audio, subs, summary
 
 def configure_video(config):
     choice = inquirer.select(
@@ -129,10 +144,12 @@ def configure_video(config):
 
     if choice == "yes":
         codec = inquirer.select(
-            message="Target Codec:",
+            message="Target Codec & Quality:",
             choices=[
-                Choice(value="convert_h264", name="H.264 (Standard Compatibility)"),
-                Choice(value="convert_h265", name="H.265 (High Efficiency / Smaller File Size)")
+                Choice(value="h264_standard", name="H.264 (Standard Quality)"),
+                Choice(value="h264_small", name="H.264 (Compressed / Smaller File)"),
+                Choice(value="h265_standard", name="H.265 (HEVC / Standard Quality)"),
+                Choice(value="h265_small", name="H.265 (HEVC / Compressed / Tiny File)")
             ]
         ).execute()
         config["video_mode"] = codec
@@ -176,9 +193,9 @@ def configure_audio(config, audio_tracks):
     ).execute()
     config["audio_codec"] = codec
     if codec == "libmp3lame":
-         config["audio_codec_display"] = "MP3" # For nice display
+        config["audio_codec_display"] = "MP3" # For nice display
     else:
-         config["audio_codec_display"] = codec.upper()
+        config["audio_codec_display"] = codec.upper()
 
 def configure_subtitles(config, sub_tracks):
     action = inquirer.select(
@@ -243,71 +260,102 @@ def configure_container(config, input_file):
     ).execute()
     
     if choice == "original":
-         ext = os.path.splitext(input_file)[1].replace(".", "").lower()
-         config["container"] = ext
-         config["container_display"] = "Original"
+        ext = os.path.splitext(input_file)[1].replace(".", "").lower()
+        config["container"] = ext
+        config["container_display"] = "Original"
     else:
         config["container"] = choice
         config["container_display"] = choice.upper()
 
 def run_job(config, scan_data):
-    job = builder.JobBuilder(config)
-    cmd, output_path = job.build()
+    job_builder = builder.JobBuilder(config)
+    jobs = job_builder.build()
     
-    # Check if this is an extraction job (runs instantly usually)
-    is_extraction = config.get("subtitle_action") == "extract"
+    rprint("\n[bold cyan]Starting Jobs...[/bold cyan]")
+    
+    total_start_time = time.time()
+    successful_outputs = []
+    errors = []
 
-    rprint("\n[bold cyan]Processing...[/bold cyan]")
-    
-    duration = float(scan_data.get("format", {}).get("duration", 0))
-    start_time = time.time()
-    
-    with Progress(
-        SpinnerColumn(),
-        TextColumn("[progress.description]{task.description}"),
-        BarColumn(),
-        TaskProgressColumn(),
-        TimeElapsedColumn(),
-        console=console
-    ) as progress:
-        task_desc = "Extracting..." if is_extraction else "Rendering..."
-        task = progress.add_task(task_desc, total=duration if duration > 0 else None)
+    for i, job in enumerate(jobs):
+        cmd = job["cmd"]
+        output_path = job["output"]
+        desc = job.get("desc", "Processing")
         
-        process = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            universal_newlines=True,
-            bufsize=1
-        )
+        duration = float(scan_data.get("format", {}).get("duration", 0))
         
-        time_pattern = re.compile(r"time=(\d{2}):(\d{2}):(\d{2})\.(\d{2})")
+        rprint(f"\n[bold blue]Job {i+1}/{len(jobs)}: {desc}[/bold blue]")
+        
+        columns = [
+            SpinnerColumn(),
+            TextColumn("[progress.description]{task.description}"),
+            BarColumn(),
+            TaskProgressColumn(),
+            TimeElapsedColumn(),
+        ]
+        
+        # Add ETA for media processing only (Requirement 1)
+        if "Media" in desc:
+            columns.append("| ETA:")
+            columns.append(TimeRemainingColumn())
+            
+        return_code = None
+        
+        with Progress(*columns, console=console) as progress:
+            task = progress.add_task(desc, total=duration if duration > 0 else None)
+            
+            process = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                universal_newlines=True,
+                bufsize=1
+            )
+            
+            time_pattern = re.compile(r"time=(\d{2}):(\d{2}):(\d{2})\.(\d{2})")
 
-        for line in process.stdout:
-            match = time_pattern.search(line)
-            if match and duration > 0:
-                h, m, s, cs = map(int, match.groups())
-                current_seconds = h*3600 + m*60 + s + cs/100
-                progress.update(task, completed=current_seconds)
+            for line in process.stdout:
+                match = time_pattern.search(line)
+                if match and duration > 0:
+                    h, m, s, cs = map(int, match.groups())
+                    current_seconds = h*3600 + m*60 + s + cs/100
+                    progress.update(task, completed=current_seconds)
+                
+            process.wait()
+            return_code = process.returncode
             
-        process.wait()
+            if return_code == 0:
+                progress.update(task, completed=duration)
         
-        if process.returncode == 0:
-            progress.update(task, completed=duration)
-            end_time = time.time()
-            total_time = end_time - start_time
-            formatted_time = format_duration(total_time)
-            
-            rprint(f"\n[bold green]Done![/bold green]")
-            rprint(f"Total Time: [cyan]{formatted_time}[/cyan]")
+        # Immediate Output Notification (Requirement 2)
+        if return_code == 0:
+            successful_outputs.append(output_path)
+            rprint(f"[bold green]✓ Job {i+1} Finished![/bold green]")
             rprint(f"File saved to: [yellow]{output_path}[/yellow]")
-            
-            inquirer.text(message="Press Enter to continue...").execute()
-            return True # Signal to go Home
         else:
-            rprint(f"\n[bold red]Error occurred! Return code: {process.returncode}[/bold red]")
-            inquirer.text(message="Press Enter to continue...").execute()
-            return True # Signal to go Home
+            errors.append(f"Job {i+1} failed: {output_path}")
+            break
+
+    # Final Summary
+    end_time = time.time()
+    total_time = end_time - total_start_time
+    formatted_time = format_duration(total_time)
+    
+    print() # Spacer
+    if not errors:
+        rprint(f"[bold green]All processing completed successfully![/bold green]")
+        rprint(f"Total Session Time: [cyan]{formatted_time}[/cyan]")
+        
+        rprint("\n[bold white]Press ANY KEY to continue...[/bold white]")
+        inquirer.text(message="").execute()
+        return True
+    else:
+        rprint(f"[bold red]Errors occurred during the process:[/bold red]")
+        for e in errors:
+            rprint(f" - {e}")
+        rprint("\n[bold white]Press ANY KEY to return to dashboard...[/bold white]")
+        inquirer.text(message="").execute()
+        return False
 
 def display_header(hardware_info):
     title = """
@@ -344,15 +392,10 @@ def main():
             input()
             continue
             
-        video_info, audio_tracks, sub_tracks = parse_streams(scan_data)
-        
-        # Show Scan Results (Briefly)
-        # We can keep this or move it to dashboard. 
-        # But dashboard is for config. Let's keep it here but maybe cleaner.
+        video_info, audio_tracks, sub_tracks, source_summary = parse_streams(scan_data)
         
         # Initialize Default Config
         input_dir = os.path.dirname(input_file)
-        # Using correct output dir name
         output_dir = os.path.join(input_dir, "FFVidOps_Converted")
         original_ext = os.path.splitext(input_file)[1].replace(".", "").lower()
 
@@ -373,16 +416,27 @@ def main():
         while True:
             clear_screen()
             
-            # Show Header on Dashboard too (Requirement 1)
+            # Show Header on Dashboard too
             display_header(hw)
             
-            # Summary Panel
+            # Summary Panel Construction
             
+            # --- Source Column ---
+            src_audio_txt = "\n".join([f"- {a}" for a in source_summary["audio"]]) if source_summary["audio"] else "None"
+            src_sub_txt = "\n".join([f"- {s}" for s in source_summary["subs"]]) if source_summary["subs"] else "None"
+            
+            source_text = f"[bold underline]SOURCE FILE DETAILS[/bold underline]\n\n"
+            source_text += f"[bold]Container:[/bold] {source_summary['container']}\n"
+            source_text += f"[bold]Video:[/bold]     {source_summary['video']}\n"
+            source_text += f"[bold]Audio:[/bold]\n{src_audio_txt}\n"
+            source_text += f"[bold]Subtitles:[/bold]\n{src_sub_txt}"
+
+            # --- Target Column ---
             # Format Audio Description
             a_desc = "No Change (Keep All)"
             if config["audio_keep_indexes"]:
                 a_desc = f"Keep {len(config['audio_keep_indexes'])} Trks"
-            a_desc += f" | Codec: {config.get('audio_codec_display', 'COPY')}"
+            a_desc += f"\nCodec: {config.get('audio_codec_display', 'COPY')}"
 
             # Format Subtitle Description
             s_desc = config["subtitle_action"]
@@ -391,16 +445,25 @@ def main():
             # Format Video Description
             v_desc = config["video_mode"]
             if v_desc == "copy": v_desc = "No Change"
+            else: v_desc = v_desc.replace("_", " ").title()
+
+            target_text = f"[bold underline]TARGET CONFIGURATION[/bold underline]\n\n"
+            target_text += f"[bold]Container:[/bold] {config.get('container_display')}\n"
+            target_text += f"[bold]Video:[/bold]     {v_desc}\n"
+            target_text += f"[bold]Audio:[/bold]     {a_desc}\n"
+            target_text += f"[bold]Subtitles:[/bold] {s_desc}"
+
+            # Combine Columns
+            # We use a Table to align them perfectly side-by-side
+            layout_table = Table(show_header=False, box=None, padding=(0, 2), expand=True)
+            layout_table.add_column("Source", ratio=1)
+            layout_table.add_column("Target", ratio=1)
+            layout_table.add_row(source_text, target_text)
 
             rprint(Panel(
-                f"[bold]Input:[/bold] {os.path.basename(input_file)}\n"
-                f"[bold]Output Dir:[/bold] {output_dir}\n\n"
-                f"[bold cyan]Current Configuration:[/bold cyan]\n"
-                f"1. Video:     {v_desc}\n"
-                f"2. Audio:     {a_desc}\n"
-                f"3. Subtitles: {s_desc}\n"
-                f"4. Container: {config.get('container_display')}",
-                title="JOB DASHBOARD",
+                layout_table,
+                title=f"JOB DASHBOARD: {os.path.basename(input_file)}",
+                subtitle=f"Output: {output_dir}",
                 border_style="green"
             ))
 
