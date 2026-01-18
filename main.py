@@ -134,11 +134,11 @@ def main():
     
     # 3. Splash
     rprint(Panel.fit(
-        f"[bold cyan]FFVIDOPS v2.1[/bold cyan]\n"
+        f"[bold cyan]FFVIDOPS v0.1[/bold cyan]\n"
         f"Linux FFmpeg Automation Suite\n"
         f"Hardware Detected: [bold green]{hw.upper()}[/bold green]",
-        title="Welcome",
-        subtitle="By Gemini"
+        title="[bold yellow]FFVidOps[/bold yellow]",
+        subtitle="By [bold magenta]HRIDOY-BUZZ[/bold magenta]"
     ))
 
     # 4. File Selection
@@ -163,17 +163,21 @@ def main():
     print()
 
     # 6. Configuration Menus
+    # Output Directory: Same folder as input file + /converted
+    input_dir = os.path.dirname(input_file)
+    output_dir = os.path.join(input_dir, "converted")
+    
     config = {
         "input_file": input_file,
         "hardware": hw,
-        "output_dir": os.path.join(os.getcwd(), "converted")
+        "output_dir": output_dir
     }
 
     # Step A: Video
     convert_choice = inquirer.select(
         message="Convert Video Codec?",
         choices=[
-            Choice(value="copy", name="No (Copy Stream)"),
+            Choice(value="copy", name="No Change (Copy Stream)"),
             Choice(value="yes", name="Yes (Re-encode)")
         ]
     ).execute()
@@ -183,7 +187,7 @@ def main():
             message="Target Codec:",
             choices=[
                 Choice(value="convert_h264", name="H.264 (Standard Compatibility)"),
-                Choice(value="convert_h265", name="H.265 (High Efficiency / 50% Smaller)")
+                Choice(value="convert_h265", name="H.265 (High Efficiency / Smaller File Size)")
             ]
         ).execute()
         config["video_mode"] = codec_choice
@@ -192,21 +196,42 @@ def main():
 
     # Step B: Audio
     if audio_tracks:
-        keep_audio = inquirer.checkbox(
-            message="Select Audio Tracks to KEEP (Space to toggle):",
-            choices=audio_tracks, # Value is index
-            validate=lambda result: len(result) >= 1,
-            invalid_message="Please select at least one audio track."
+        # Add "No Change" option as the first choice
+        # If user selects this, we treat it as "keep all"
+        
+        # We need a way to distinguish "No Change" from specific selections.
+        # Since this is a checkbox, typically we just list tracks.
+        # Requirement: "For each menu, there should be a no change option (first one)"
+        # Checkbox with "No Change" is tricky. If they check "No Change", should we ignore others?
+        # Better approach: Make it a Select first: "Manage Audio?" -> No (Keep All) / Yes (Select Tracks)
+        # Or follow the pattern:
+        
+        audio_action = inquirer.select(
+             message="Audio Management:",
+             choices=[
+                 Choice(value="keep_all", name="No Change (Keep All Tracks)"),
+                 Choice(value="select", name="Select Tracks to Keep")
+             ]
         ).execute()
-        config["audio_keep_indexes"] = keep_audio
+        
+        if audio_action == "select":
+            keep_audio = inquirer.checkbox(
+                message="Select Audio Tracks to KEEP (Space to toggle):",
+                choices=audio_tracks, # Value is index
+                validate=lambda result: len(result) >= 1,
+                invalid_message="Please select at least one audio track."
+            ).execute()
+            config["audio_keep_indexes"] = keep_audio
+        else:
+             config["audio_keep_indexes"] = None # None implies keep all
     else:
-        config["audio_keep_indexes"] = []
+        config["audio_keep_indexes"] = None
 
     # Step C: Subtitles
     sub_action = inquirer.select(
         message="Subtitle Action:",
         choices=[
-            Choice(value="keep", name="Keep Existing (Do Nothing)"),
+            Choice(value="keep", name="No Change (Keep Existing)"),
             Choice(value="attach", name="Attach External File (.srt/.ass)"),
             Choice(value="extract", name="Extract Subtitle to File"),
             Choice(value="remove_specific", name="Remove Specific Subtitles"),
@@ -254,27 +279,50 @@ def main():
 
     # Step D: Container (Only if not extracting)
     if sub_action != "extract":
+        container_choices = [
+            Choice(value="original", name="No Change (Keep Original Container)"),
+            Choice(value="mkv", name="MKV (Matroska)"),
+            Choice(value="mp4", name="MP4 (Universal)")
+        ]
+        
         container = inquirer.select(
             message="Output Container:",
-            choices=[
-                Choice(value="mkv", name="MKV (Matroska)"),
-                Choice(value="mp4", name="MP4 (Universal)")
-            ]
+            choices=container_choices
         ).execute()
-        config["container"] = container
+        
+        if container == "original":
+             # Detect extension from input file
+             ext = os.path.splitext(input_file)[1].replace(".", "").lower()
+             config["container"] = ext
+        else:
+            config["container"] = container
 
     # 7. Build Command
     job = builder.JobBuilder(config)
     cmd, output_path = job.build()
 
     # 8. Summary
+    
+    # Helper to describe list
+    audio_desc = "No Change (Keep All)"
+    if config.get("audio_keep_indexes") is not None:
+         audio_desc = f"Keep {len(config.get('audio_keep_indexes'))} tracks"
+
+    video_desc = "No Change (Copy)"
+    if config.get("video_mode") != "copy":
+        video_desc = config.get("video_mode")
+
+    sub_desc = sub_action
+    if sub_action == "keep":
+        sub_desc = "No Change (Keep Existing)"
+        
     rprint(Panel(
         f"[bold]Input:[/bold] {input_file}\n"
         f"[bold]Output:[/bold] {output_path}\n\n"
         f"[bold]Actions:[/bold]\n"
-        f"- Video: {config.get('video_mode')}\n"
-        f"- Audio: Keep {len(config.get('audio_keep_indexes', []))} tracks\n"
-        f"- Subtitles: {sub_action}\n"
+        f"- Video: {video_desc}\n"
+        f"- Audio: {audio_desc}\n"
+        f"- Subtitles: {sub_desc}\n"
         f"- Container: {config.get('container', 'N/A')}",
         title="JOB SUMMARY",
         border_style="green"

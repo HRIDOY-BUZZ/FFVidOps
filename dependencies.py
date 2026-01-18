@@ -17,7 +17,16 @@ def get_distro():
     except FileNotFoundError:
         return "unknown"
 
+def print_sudo_warning(pkg_name):
+    """Prints a bold colorful warning about one-time installation."""
+    # ANSI colors: Yellow (\033[93m), Bold (\033[1m), Reset (\033[0m)
+    print(f"\n\033[1;93m[ATTENTION] Missing dependency: {pkg_name}\033[0m")
+    print(f"\033[1;93mThis is a ONE-TIME setup operation.\033[0m")
+    print(f"\033[93mThe app needs to install system packages. You may be asked for your 'sudo' password.\033[0m")
+    print(f"\033[93mAfter this, you won't need to do this again.\033[0m\n")
+
 def install_ffmpeg():
+    print_sudo_warning("FFmpeg")
     print("[Setup] FFmpeg not found. Attempting to install...")
     distro = get_distro()
     
@@ -49,24 +58,116 @@ def install_ffmpeg():
         print("[Error] Failed to install FFmpeg. Please install it manually.")
         sys.exit(1)
 
-def check_python_libs():
-    libs = ["InquirerPy", "rich"]
-    missing = []
+def install_venv_package():
+    print_sudo_warning("python3-venv")
+    print("[Setup] The 'venv' module appears to be incomplete. Attempting to install 'python3-venv'...")
+    distro = get_distro()
+    
+    # Python version specific package for Debian/Ubuntu (e.g., python3.13-venv)
+    py_ver = f"python{sys.version_info.major}.{sys.version_info.minor}-venv"
+    
+    commands = {
+        "ubuntu": f"sudo apt-get update && sudo apt-get install -y {py_ver}",
+        "debian": f"sudo apt-get update && sudo apt-get install -y {py_ver}",
+        "arch": "sudo pacman -S --noconfirm python",
+        "fedora": "sudo dnf install -y python3-venv",
+        "opensuse": "sudo zypper install -y python3-base",
+    }
+    
+    cmd = commands.get(distro)
+    if not cmd:
+         if os.path.exists("/etc/debian_version"):
+             cmd = f"sudo apt-get update && sudo apt-get install -y {py_ver}"
+         else:
+             print(f"[Error] Could not determine package manager for distro: {distro}. Please install {py_ver} manually.")
+             sys.exit(1)
+             
+    print(f"[Setup] Running: {cmd}")
+    try:
+        subprocess.check_call(cmd, shell=True)
+        print("[Setup] Venv package installed successfully.")
+    except subprocess.CalledProcessError:
+        print("[Error] Failed to install venv package. Please install it manually.")
+        sys.exit(1)
+
+def are_libs_installed(libs):
     for lib in libs:
         if importlib.util.find_spec(lib) is None:
-            missing.append(lib)
+            return False
+    return True
+
+def ensure_venv_and_libs():
+    libs = ["InquirerPy", "rich"]
     
-    if missing:
-        print(f"[Setup] Missing python libraries: {', '.join(missing)}. Installing...")
-        cmd = [sys.executable, "-m", "pip", "install"] + missing
+    # 1. Check if libs are already available (system or current venv)
+    if are_libs_installed(libs):
+        print("[Setup] Python libraries found.")
+        return
+
+    # 2. If missing, check if we are in a venv
+    in_venv = sys.prefix != sys.base_prefix
+    
+    if in_venv:
+        print(f"[Setup] Missing libraries: {', '.join(libs)}. Installing in current venv...")
         try:
-            subprocess.check_call(cmd)
+            subprocess.check_call([sys.executable, "-m", "pip", "install"] + libs)
             print("[Setup] Python libraries installed.")
         except subprocess.CalledProcessError:
-            print("[Error] Failed to install python libraries.")
+            print("[Error] Failed to install libraries in venv.")
             sys.exit(1)
-    else:
-        print("[Setup] Python libraries found.")
+        return
+
+    # 3. If missing and NOT in venv, we must bootstrap a local venv to avoid PEP 668 errors
+    print("[Setup] System is externally managed. Bootstrapping local virtual environment...")
+    
+    venv_dir = os.path.join(os.getcwd(), ".venv")
+    venv_python = os.path.join(venv_dir, "bin", "python")
+    
+    # Check if existing venv is valid (has pip)
+    if os.path.exists(venv_python):
+        try:
+            subprocess.check_call([venv_python, "-m", "pip", "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except subprocess.CalledProcessError:
+            print("[Setup] Detected broken .venv (missing pip). Removing...")
+            shutil.rmtree(venv_dir)
+
+    # Create venv if it doesn't exist
+    if not os.path.exists(venv_python):
+        print("[Setup] Creating .venv...")
+        try:
+            subprocess.check_call([sys.executable, "-m", "venv", venv_dir])
+        except subprocess.CalledProcessError:
+             print("[Warning] Failed to create venv. Attempting to fix missing python3-venv package...")
+             
+             # Clean up partial venv if it exists
+             if os.path.exists(venv_dir):
+                 shutil.rmtree(venv_dir)
+                 
+             install_venv_package()
+             
+             # Retry creation
+             try:
+                subprocess.check_call([sys.executable, "-m", "venv", venv_dir])
+                print("[Setup] .venv created successfully on retry.")
+             except subprocess.CalledProcessError:
+                print("[Error] Still unable to create virtual environment. Please install python3-venv manually.")
+                sys.exit(1)
+
+    # Install deps in venv
+    print("[Setup] Installing dependencies into .venv...")
+    try:
+        subprocess.check_call([venv_python, "-m", "pip", "install"] + libs)
+    except subprocess.CalledProcessError:
+        print("[Error] Failed to install dependencies into .venv.")
+        sys.exit(1)
+
+    # Restart script using the venv python
+    print("[Setup] Restarting application inside virtual environment...")
+    
+    # We replace the current process with the new python process running the same script
+    # sys.argv[0] is the script name
+    args = [venv_python] + sys.argv
+    os.execv(venv_python, args)
 
 def check_deps():
     print("[Setup] Checking dependencies...")
@@ -75,7 +176,7 @@ def check_deps():
     else:
         print("[Setup] FFmpeg found.")
     
-    check_python_libs()
+    ensure_venv_and_libs()
 
 if __name__ == "__main__":
     check_deps()

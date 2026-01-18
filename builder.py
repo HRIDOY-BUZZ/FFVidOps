@@ -107,7 +107,7 @@ class JobBuilder:
 
     def _add_subtitles(self):
         action = self.config.get("subtitle_action", "keep")
-        container = self.config.get("container", "mkv")
+        container = self.config.get("container", "mkv").lower()
         
         # Mapping
         if action == "remove_all":
@@ -141,7 +141,7 @@ class JobBuilder:
             self.cmd.extend(["-map", "0:s?"])
 
         # Codec
-        if container == "mp4":
+        if container in ["mp4", "m4v", "mov"]:
             self.cmd.extend(["-c:s", "mov_text"])
         else:
             self.cmd.extend(["-c:s", "copy"])
