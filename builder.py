@@ -3,9 +3,9 @@ import os
 class JobBuilder:
     def __init__(self, config):
         self.config = config
-        self.cmd = ["ffmpeg", "-y"] # Always overwrite output in converted/ folder
+        self.cmd = ["ffmpeg", "-y"] # Always overwrite output
         self.input_file = config.get("input_file")
-        self.output_dir = config.get("output_dir", "converted")
+        self.output_dir = config.get("output_dir", "FFVidOps_Converted")
         self.hardware = config.get("hardware", "cpu")
         
         # Ensure output directory exists
@@ -22,7 +22,7 @@ class JobBuilder:
             if sub_file:
                 self.cmd.extend(["-i", sub_file])
 
-        # Special Case: Extraction (runs separately, but here we might just build the command)
+        # Special Case: Extraction (runs separately)
         if sub_action == "extract":
             return self._build_extraction_command()
 
@@ -47,9 +47,8 @@ class JobBuilder:
         return self.cmd, output_path
 
     def _build_extraction_command(self):
-        # -map 0:[INDEX] -c:s copy [OUTPUT].ass
         track_index = self.config.get("subtitle_extract_index")
-        track_codec_name = self.config.get("subtitle_extract_codec", "ass") # 'ass' or 'srt' or other
+        track_codec_name = self.config.get("subtitle_extract_codec", "ass")
         
         # Smart Extension
         ext = "ass"
@@ -62,7 +61,6 @@ class JobBuilder:
         name_no_ext = os.path.splitext(filename)[0]
         output_path = os.path.join(self.output_dir, f"{name_no_ext}_track{track_index}.{ext}")
 
-        # Reset command for extraction
         cmd = ["ffmpeg", "-y", "-i", self.input_file]
         cmd.extend(["-map", f"0:{track_index}", "-c:s", "copy", output_path])
         
@@ -96,14 +94,19 @@ class JobBuilder:
         keep_indexes = self.config.get("audio_keep_indexes") # List of integers
         
         if keep_indexes is None:
-            # If logic implies "Keep All" (Default)
+            # Keep All
             self.cmd.extend(["-map", "0:a?"])
         else:
-            # "Whitelist Strategy"
+            # Whitelist
             for idx in keep_indexes:
                 self.cmd.extend(["-map", f"0:{idx}"])
         
-        self.cmd.extend(["-c:a", "copy"])
+        # Audio Codec
+        codec = self.config.get("audio_codec", "copy")
+        if codec == "copy":
+            self.cmd.extend(["-c:a", "copy"])
+        else:
+            self.cmd.extend(["-c:a", codec])
 
     def _add_subtitles(self):
         action = self.config.get("subtitle_action", "keep")
@@ -112,29 +115,16 @@ class JobBuilder:
         # Mapping
         if action == "remove_all":
             self.cmd.extend(["-map", "-0:s"])
-            return # No codec needed if removed (actually -map -0:s ensures no subs)
+            return 
         
         elif action == "remove_specific":
-            # Map all EXCEPT removed. 
-            # This is tricky with FFmpeg map syntax if we want to say "All except X, Y".
-            # FFmpeg doesn't have "map all except". We have to map specific or map all and negative map specific?
-            # Negative mapping works: -map 0:s -map -0:s:0 ...
-            # Let's try: Map all subs first, then negative map specific?
-            # Actually, the safest way is to Map the ones we KEEP, like Audio.
-            # But the UI says "Select Tracks to REMOVE".
-            # So we need the list of ALL sub indexes, and we map those NOT in the remove list.
-            # The builder needs to know available tracks to do positive mapping?
-            # Or we use negative mapping: `-map 0:s` (include all) then `-map -0:3` (exclude track 3).
-            # FFmpeg order matters.
             self.cmd.extend(["-map", "0:s?"]) # Include all initially
             remove_indexes = self.config.get("subtitle_remove_indexes", [])
             for idx in remove_indexes:
                 self.cmd.extend(["-map", f"-0:{idx}"])
         
         elif action == "attach":
-            # Map all internal (default behavior) + External
             self.cmd.extend(["-map", "0:s?"]) 
-            # External file is input 1
             self.cmd.extend(["-map", "1:0"])
         
         else: # keep (default)
@@ -145,4 +135,3 @@ class JobBuilder:
             self.cmd.extend(["-c:s", "mov_text"])
         else:
             self.cmd.extend(["-c:s", "copy"])
-

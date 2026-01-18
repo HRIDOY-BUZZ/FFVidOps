@@ -10,7 +10,7 @@ import hardware
 import scanner
 import builder
 
-# Deferred imports (will be imported after dependency check)
+# Deferred imports
 inquirer = None
 Choice = None
 Separator = None
@@ -22,18 +22,21 @@ SpinnerColumn = None
 TextColumn = None
 BarColumn = None
 TaskProgressColumn = None
+TimeElapsedColumn = None
 rprint = None
 console = None
+Align = None
 
 def load_ui_libs():
-    global inquirer, Choice, Separator, Console, Panel, Table, Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn, rprint, console
+    global inquirer, Choice, Separator, Console, Panel, Table, Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn, TimeElapsedColumn, rprint, console, Align
     from InquirerPy import inquirer
     from InquirerPy.base.control import Choice
     from InquirerPy.separator import Separator
     from rich.console import Console
     from rich.panel import Panel
     from rich.table import Table
-    from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn
+    from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn, TimeElapsedColumn
+    from rich.align import Align
     from rich import print as rprint
     console = Console()
 
@@ -51,13 +54,12 @@ def get_file_selection(start_dir):
             items.sort()
         except PermissionError:
             rprint("[red]Permission denied![/red]")
-            current_dir = start_dir # fallback
+            current_dir = start_dir 
             continue
 
         dirs = []
         files = []
         
-        # Add parent directory option
         dirs.append(Choice(value="..", name=".. (Parent Directory)"))
 
         for item in items:
@@ -65,7 +67,6 @@ def get_file_selection(start_dir):
             if os.path.isdir(full_path):
                 dirs.append(Choice(value=item, name=f"{item}/"))
             else:
-                # Filter video files
                 if item.lower().endswith(('.mkv', '.mp4', '.avi', '.mov', '.flv', '.webm', '.m4v')):
                     files.append(Choice(value=item, name=item))
 
@@ -85,9 +86,6 @@ def get_file_selection(start_dir):
             return os.path.join(current_dir, selection)
 
 def parse_streams(scan_data):
-    """
-    Parses scan data into lists of formatted strings/objects for menus.
-    """
     if not scan_data:
         return [], [], []
 
@@ -116,65 +114,12 @@ def parse_streams(scan_data):
             label += f" [{channels}ch]"
             audio.append({"name": label, "value": idx})
         elif type_ == "subtitle":
-            subs.append({"name": label, "value": idx, "codec": codec}) # Store codec for extraction
+            subs.append({"name": label, "value": idx, "codec": codec})
 
     return video, audio, subs
 
-def main():
-    clear_screen()
-    
-    # 1. Dependency Check
-    dependencies.check_deps()
-    
-    # Load UI libraries after dependencies are ensured
-    load_ui_libs()
-    
-    # 2. Hardware Detection
-    hw = hardware.detect_hardware()
-    
-    # 3. Splash
-    rprint(Panel.fit(
-        f"[bold cyan]FFVIDOPS v0.1[/bold cyan]\n"
-        f"Linux FFmpeg Automation Suite\n"
-        f"Hardware Detected: [bold green]{hw.upper()}[/bold green]",
-        title="[bold yellow]FFVidOps[/bold yellow]",
-        subtitle="By [bold magenta]HRIDOY-BUZZ[/bold magenta]"
-    ))
-
-    # 4. File Selection
-    input_file = get_file_selection(os.getcwd())
-    
-    # 5. Scan
-    scan_data = scanner.scan_file(input_file)
-    if not scan_data:
-        sys.exit(1)
-        
-    video_info, audio_tracks, sub_tracks = parse_streams(scan_data)
-    
-    # Show Scan Results
-    rprint(f"\n[bold]Scanning {os.path.basename(input_file)}...[/bold]")
-    rprint(f"[green]Found Media Tracks:[/green]")
-    for v in video_info:
-        rprint(f"• Video: {v}")
-    for a in audio_tracks:
-        rprint(f"• Audio: {a['name']}")
-    for s in sub_tracks:
-        rprint(f"• Subtitle: {s['name']}")
-    print()
-
-    # 6. Configuration Menus
-    # Output Directory: Same folder as input file + /converted
-    input_dir = os.path.dirname(input_file)
-    output_dir = os.path.join(input_dir, "converted")
-    
-    config = {
-        "input_file": input_file,
-        "hardware": hw,
-        "output_dir": output_dir
-    }
-
-    # Step A: Video
-    convert_choice = inquirer.select(
+def configure_video(config):
+    choice = inquirer.select(
         message="Convert Video Codec?",
         choices=[
             Choice(value="copy", name="No Change (Copy Stream)"),
@@ -182,53 +127,61 @@ def main():
         ]
     ).execute()
 
-    if convert_choice == "yes":
-        codec_choice = inquirer.select(
+    if choice == "yes":
+        codec = inquirer.select(
             message="Target Codec:",
             choices=[
                 Choice(value="convert_h264", name="H.264 (Standard Compatibility)"),
                 Choice(value="convert_h265", name="H.265 (High Efficiency / Smaller File Size)")
             ]
         ).execute()
-        config["video_mode"] = codec_choice
+        config["video_mode"] = codec
     else:
         config["video_mode"] = "copy"
 
-    # Step B: Audio
-    if audio_tracks:
-        # Add "No Change" option as the first choice
-        # If user selects this, we treat it as "keep all"
-        
-        # We need a way to distinguish "No Change" from specific selections.
-        # Since this is a checkbox, typically we just list tracks.
-        # Requirement: "For each menu, there should be a no change option (first one)"
-        # Checkbox with "No Change" is tricky. If they check "No Change", should we ignore others?
-        # Better approach: Make it a Select first: "Manage Audio?" -> No (Keep All) / Yes (Select Tracks)
-        # Or follow the pattern:
-        
-        audio_action = inquirer.select(
-             message="Audio Management:",
-             choices=[
-                 Choice(value="keep_all", name="No Change (Keep All Tracks)"),
-                 Choice(value="select", name="Select Tracks to Keep")
-             ]
-        ).execute()
-        
-        if audio_action == "select":
-            keep_audio = inquirer.checkbox(
-                message="Select Audio Tracks to KEEP (Space to toggle):",
-                choices=audio_tracks, # Value is index
-                validate=lambda result: len(result) >= 1,
-                invalid_message="Please select at least one audio track."
-            ).execute()
-            config["audio_keep_indexes"] = keep_audio
-        else:
-             config["audio_keep_indexes"] = None # None implies keep all
-    else:
-        config["audio_keep_indexes"] = None
+def configure_audio(config, audio_tracks):
+    if not audio_tracks:
+        rprint("[yellow]No audio tracks found.[/yellow]")
+        return
 
-    # Step C: Subtitles
-    sub_action = inquirer.select(
+    # 1. Track Selection
+    action = inquirer.select(
+        message="Audio Selection:",
+        choices=[
+            Choice(value="keep_all", name="No Change (Keep All Tracks)"),
+            Choice(value="select", name="Select Tracks to Keep")
+        ]
+    ).execute()
+    
+    if action == "select":
+        keep_indexes = inquirer.checkbox(
+            message="Select Audio Tracks to KEEP (Space to toggle):",
+            choices=audio_tracks,
+            validate=lambda result: len(result) >= 1,
+            invalid_message="Select at least one track."
+        ).execute()
+        config["audio_keep_indexes"] = keep_indexes
+    else:
+        config["audio_keep_indexes"] = None # Keep all
+
+    # 2. Codec Selection
+    codec = inquirer.select(
+        message="Audio Codec:",
+        choices=[
+            Choice(value="copy", name="No Change (Copy)"),
+            Choice(value="aac", name="AAC (Universal Audio)"),
+            Choice(value="libmp3lame", name="MP3 (MPEG Audio)"),
+            Choice(value="ac3", name="AC3 (Dolby Digital)"),
+        ]
+    ).execute()
+    config["audio_codec"] = codec
+    if codec == "libmp3lame":
+         config["audio_codec_display"] = "MP3" # For nice display
+    else:
+         config["audio_codec_display"] = codec.upper()
+
+def configure_subtitles(config, sub_tracks):
+    action = inquirer.select(
         message="Subtitle Action:",
         choices=[
             Choice(value="keep", name="No Change (Keep Existing)"),
@@ -238,10 +191,9 @@ def main():
             Choice(value="remove_all", name="Remove ALL Subtitles")
         ]
     ).execute()
-    config["subtitle_action"] = sub_action
+    config["subtitle_action"] = action
 
-    if sub_action == "attach":
-        # Simple file picker for subs (could be improved to start in current dir)
+    if action == "attach":
         sub_path = inquirer.filepath(
             message="Select Subtitle File:",
             default=os.getcwd(),
@@ -250,26 +202,29 @@ def main():
         ).execute()
         config["subtitle_attach_file"] = sub_path
         
-    elif sub_action == "extract":
+    elif action == "extract":
         if not sub_tracks:
             rprint("[yellow]No subtitles to extract![/yellow]")
-            sys.exit(0)
+            config["subtitle_action"] = "keep" # Revert
+            time.sleep(1)
+            return
         
         extract_idx = inquirer.select(
             message="Select Track to Extract:",
-            choices=sub_tracks # Value is index
+            choices=sub_tracks
         ).execute()
         config["subtitle_extract_index"] = extract_idx
         
-        # Find codec for extension logic
         for s in sub_tracks:
             if s["value"] == extract_idx:
                 config["subtitle_extract_codec"] = s["codec"]
                 break
                 
-    elif sub_action == "remove_specific":
+    elif action == "remove_specific":
         if not sub_tracks:
             rprint("[yellow]No subtitles to remove![/yellow]")
+            config["subtitle_action"] = "keep"
+            time.sleep(1)
         else:
             remove_subs = inquirer.checkbox(
                 message="Select Tracks to REMOVE:",
@@ -277,77 +232,46 @@ def main():
             ).execute()
             config["subtitle_remove_indexes"] = remove_subs
 
-    # Step D: Container (Only if not extracting)
-    if sub_action != "extract":
-        container_choices = [
+def configure_container(config, input_file):
+    choice = inquirer.select(
+        message="Output Container:",
+        choices=[
             Choice(value="original", name="No Change (Keep Original Container)"),
             Choice(value="mkv", name="MKV (Matroska)"),
             Choice(value="mp4", name="MP4 (Universal)")
         ]
-        
-        container = inquirer.select(
-            message="Output Container:",
-            choices=container_choices
-        ).execute()
-        
-        if container == "original":
-             # Detect extension from input file
-             ext = os.path.splitext(input_file)[1].replace(".", "").lower()
-             config["container"] = ext
-        else:
-            config["container"] = container
+    ).execute()
+    
+    if choice == "original":
+         ext = os.path.splitext(input_file)[1].replace(".", "").lower()
+         config["container"] = ext
+         config["container_display"] = "Original"
+    else:
+        config["container"] = choice
+        config["container_display"] = choice.upper()
 
-    # 7. Build Command
+def run_job(config, scan_data):
     job = builder.JobBuilder(config)
     cmd, output_path = job.build()
-
-    # 8. Summary
     
-    # Helper to describe list
-    audio_desc = "No Change (Keep All)"
-    if config.get("audio_keep_indexes") is not None:
-         audio_desc = f"Keep {len(config.get('audio_keep_indexes'))} tracks"
+    # Check if this is an extraction job (runs instantly usually)
+    is_extraction = config.get("subtitle_action") == "extract"
 
-    video_desc = "No Change (Copy)"
-    if config.get("video_mode") != "copy":
-        video_desc = config.get("video_mode")
-
-    sub_desc = sub_action
-    if sub_action == "keep":
-        sub_desc = "No Change (Keep Existing)"
-        
-    rprint(Panel(
-        f"[bold]Input:[/bold] {input_file}\n"
-        f"[bold]Output:[/bold] {output_path}\n\n"
-        f"[bold]Actions:[/bold]\n"
-        f"- Video: {video_desc}\n"
-        f"- Audio: {audio_desc}\n"
-        f"- Subtitles: {sub_desc}\n"
-        f"- Container: {config.get('container', 'N/A')}",
-        title="JOB SUMMARY",
-        border_style="green"
-    ))
-
-    confirm = inquirer.confirm(message="Run this job now?").execute()
-    if not confirm:
-        rprint("[red]Aborted.[/red]")
-        sys.exit(0)
-
-    # 9. Execution
     rprint("\n[bold cyan]Processing...[/bold cyan]")
     
-    # Progress Bar Attempt
-    # We need total duration from scan data
     duration = float(scan_data.get("format", {}).get("duration", 0))
+    start_time = time.time()
     
     with Progress(
         SpinnerColumn(),
         TextColumn("[progress.description]{task.description}"),
         BarColumn(),
         TaskProgressColumn(),
+        TimeElapsedColumn(),
         console=console
     ) as progress:
-        task = progress.add_task("Rendering...", total=duration if duration > 0 else None)
+        task_desc = "Extracting..." if is_extraction else "Rendering..."
+        task = progress.add_task(task_desc, total=duration if duration > 0 else None)
         
         process = subprocess.Popen(
             cmd,
@@ -357,27 +281,159 @@ def main():
             bufsize=1
         )
         
-        # Regex to match time=HH:MM:SS.ms
         time_pattern = re.compile(r"time=(\d{2}):(\d{2}):(\d{2})\.(\d{2})")
 
         for line in process.stdout:
-            # Check for time update
             match = time_pattern.search(line)
             if match and duration > 0:
                 h, m, s, cs = map(int, match.groups())
                 current_seconds = h*3600 + m*60 + s + cs/100
                 progress.update(task, completed=current_seconds)
             
-            # Optionally print last line of log to a footer or something? 
-            # For now, just keep the progress bar clean.
-            
         process.wait()
         
         if process.returncode == 0:
             progress.update(task, completed=duration)
-            rprint(f"\n[bold green]Done! File saved to: {output_path}[/bold green]")
+            end_time = time.time()
+            total_time = end_time - start_time
+            formatted_time = format_duration(total_time)
+            
+            rprint(f"\n[bold green]Done![/bold green]")
+            rprint(f"Total Time: [cyan]{formatted_time}[/cyan]")
+            rprint(f"File saved to: [yellow]{output_path}[/yellow]")
+            
+            inquirer.text(message="Press Enter to continue...").execute()
+            return True # Signal to go Home
         else:
             rprint(f"\n[bold red]Error occurred! Return code: {process.returncode}[/bold red]")
+            inquirer.text(message="Press Enter to continue...").execute()
+            return True # Signal to go Home
+
+def display_header(hardware_info):
+    title = """
+    ███████ ███████ ██    ██ ██ ██████   ██████  ██████  ███████ 
+    ██      ██      ██    ██ ██ ██   ██ ██    ██ ██   ██ ██      
+    █████   █████   ██    ██ ██ ██   ██ ██    ██ ██████  ███████ 
+    ██      ██       ██  ██  ██ ██   ██ ██    ██ ██           ██ 
+    ██      ██        ████   ██ ██████   ██████  ██      ███████ 
+    """
+    
+    content = f"[bold cyan]{title}[/bold cyan]\n"
+    content += f"[bold yellow]                  Version 0.5   |   By HRIDOY-BUZZ[/bold yellow]\n\n"
+    content += f"      [bold white]Hardware Detected:[/bold white] [bold green]{hardware_info.upper()}[/bold green]"
+    
+    rprint(Panel(Align.center(content), border_style="cyan"))
+
+def main():
+    clear_screen()
+    dependencies.check_deps()
+    load_ui_libs()
+    hw = hardware.detect_hardware()
+    
+    while True: # Outer loop for File Selection
+        clear_screen()
+        
+        # Enhanced Home Page Decoration
+        display_header(hw)
+
+        input_file = get_file_selection(os.getcwd())
+        
+        scan_data = scanner.scan_file(input_file)
+        if not scan_data:
+            rprint("[red]Failed to scan file. Press Enter to try again.[/red]")
+            input()
+            continue
+            
+        video_info, audio_tracks, sub_tracks = parse_streams(scan_data)
+        
+        # Show Scan Results (Briefly)
+        # We can keep this or move it to dashboard. 
+        # But dashboard is for config. Let's keep it here but maybe cleaner.
+        
+        # Initialize Default Config
+        input_dir = os.path.dirname(input_file)
+        # Using correct output dir name
+        output_dir = os.path.join(input_dir, "FFVidOps_Converted")
+        original_ext = os.path.splitext(input_file)[1].replace(".", "").lower()
+
+        config = {
+            "input_file": input_file,
+            "hardware": hw,
+            "output_dir": output_dir,
+            "video_mode": "copy",
+            "audio_keep_indexes": None, # Keep All
+            "audio_codec": "copy",
+            "audio_codec_display": "COPY",
+            "subtitle_action": "keep",
+            "container": original_ext,
+            "container_display": "Original"
+        }
+
+        # Configuration Loop (The Dashboard)
+        while True:
+            clear_screen()
+            
+            # Show Header on Dashboard too (Requirement 1)
+            display_header(hw)
+            
+            # Summary Panel
+            
+            # Format Audio Description
+            a_desc = "No Change (Keep All)"
+            if config["audio_keep_indexes"]:
+                a_desc = f"Keep {len(config['audio_keep_indexes'])} Trks"
+            a_desc += f" | Codec: {config.get('audio_codec_display', 'COPY')}"
+
+            # Format Subtitle Description
+            s_desc = config["subtitle_action"]
+            if s_desc == "keep": s_desc = "No Change"
+            
+            # Format Video Description
+            v_desc = config["video_mode"]
+            if v_desc == "copy": v_desc = "No Change"
+
+            rprint(Panel(
+                f"[bold]Input:[/bold] {os.path.basename(input_file)}\n"
+                f"[bold]Output Dir:[/bold] {output_dir}\n\n"
+                f"[bold cyan]Current Configuration:[/bold cyan]\n"
+                f"1. Video:     {v_desc}\n"
+                f"2. Audio:     {a_desc}\n"
+                f"3. Subtitles: {s_desc}\n"
+                f"4. Container: {config.get('container_display')}",
+                title="JOB DASHBOARD",
+                border_style="green"
+            ))
+
+            menu_action = inquirer.select(
+                message="Select an option:",
+                choices=[
+                    Choice(value="video", name="1. Edit Video Settings"),
+                    Choice(value="audio", name="2. Edit Audio Settings"),
+                    Choice(value="subs", name="3. Edit Subtitle Settings"),
+                    Choice(value="cont", name="4. Edit Output Container"),
+                    Separator(),
+                    Choice(value="run", name="▶  PROCESS JOB"),
+                    Choice(value="file", name="←  Back to File Selection"),
+                    Choice(value="exit", name="X  Exit App")
+                ]
+            ).execute()
+
+            if menu_action == "video":
+                configure_video(config)
+            elif menu_action == "audio":
+                configure_audio(config, audio_tracks)
+            elif menu_action == "subs":
+                configure_subtitles(config, sub_tracks)
+            elif menu_action == "cont":
+                configure_container(config, input_file)
+            elif menu_action == "run":
+                should_go_home = run_job(config, scan_data)
+                if should_go_home:
+                    break # Break inner loop, go to outer loop (Home)
+            elif menu_action == "file":
+                break # Break inner loop, go to outer loop
+            elif menu_action == "exit":
+                sys.exit(0)
 
 if __name__ == "__main__":
     try:
