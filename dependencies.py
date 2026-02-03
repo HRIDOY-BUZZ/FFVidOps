@@ -5,6 +5,13 @@ import platform
 import os
 import importlib.util
 
+# --- PATH CONFIGURATION (THE FIX) ---
+# Determine the directory where this script file is located
+PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
+# Anchor the .venv to this project directory
+VENV_DIR = os.path.join(PROJECT_ROOT, ".venv")
+# ------------------------------------
+
 def check_command(cmd):
     return shutil.which(cmd) is not None
 
@@ -19,7 +26,6 @@ def get_distro():
 
 def print_sudo_warning(pkg_name):
     """Prints a bold colorful warning about one-time installation."""
-    # ANSI colors: Yellow (\033[93m), Bold (\033[1m), Reset (\033[0m)
     print(f"\n\033[1;93m[ATTENTION] Missing dependency: {pkg_name}\033[0m")
     print(f"\033[1;93mThis is a ONE-TIME setup operation.\033[0m")
     print(f"\033[93mThe app needs to install system packages. You may be asked for your 'sudo' password.\033[0m")
@@ -42,8 +48,6 @@ def install_ffmpeg():
 
     cmd = commands.get(distro)
     if not cmd:
-        # Fallback for likes of Linux Mint, Pop!_OS etc which are ubuntu based usually
-        # But for now, if unknown, we warn.
         if os.path.exists("/etc/debian_version"):
              cmd = "sudo apt-get update && sudo apt-get install -y ffmpeg"
         else:
@@ -63,7 +67,7 @@ def install_venv_package():
     print("[Setup] The 'venv' module appears to be incomplete. Attempting to install 'python3-venv'...")
     distro = get_distro()
     
-    # Python version specific package for Debian/Ubuntu (e.g., python3.13-venv)
+    # Python version specific package for Debian/Ubuntu (e.g., python3.12-venv)
     py_ver = f"python{sys.version_info.major}.{sys.version_info.minor}-venv"
     
     commands = {
@@ -120,7 +124,8 @@ def ensure_venv_and_libs():
     # 3. If missing and NOT in venv, we must bootstrap a local venv to avoid PEP 668 errors
     print("[Setup] System is externally managed. Bootstrapping local virtual environment...")
     
-    venv_dir = os.path.join(os.getcwd(), ".venv")
+    # USE THE FIXED PATH (Defined at top of file)
+    venv_dir = VENV_DIR
     venv_python = os.path.join(venv_dir, "bin", "python")
     
     # Check if existing venv is valid (has pip)
@@ -133,7 +138,7 @@ def ensure_venv_and_libs():
 
     # Create venv if it doesn't exist
     if not os.path.exists(venv_python):
-        print("[Setup] Creating .venv...")
+        print(f"[Setup] Creating .venv at {venv_dir}...")
         try:
             subprocess.check_call([sys.executable, "-m", "venv", venv_dir])
         except subprocess.CalledProcessError:
@@ -164,8 +169,6 @@ def ensure_venv_and_libs():
     # Restart script using the venv python
     print("[Setup] Restarting application inside virtual environment...")
     
-    # We replace the current process with the new python process running the same script
-    # sys.argv[0] is the script name
     args = [venv_python] + sys.argv
     os.execv(venv_python, args)
 
