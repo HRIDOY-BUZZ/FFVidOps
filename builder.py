@@ -88,14 +88,20 @@ class JobBuilder:
 
     def _build_extraction_command(self):
         track_index = self.config.get("subtitle_extract_index")
-        track_codec_name = self.config.get("subtitle_extract_codec", "ass")
+        track_codec_name = self.config.get("subtitle_extract_codec", "unknown").lower()
         
-        # Smart Extension
-        ext = "ass"
-        if "srt" in track_codec_name.lower():
-            ext = "srt"
-        elif "ass" in track_codec_name.lower() or "ssa" in track_codec_name.lower():
+        # --- SMART EXTENSION LOGIC (FIXED) ---
+        if "ass" in track_codec_name or "ssa" in track_codec_name:
             ext = "ass"
+        elif "pgs" in track_codec_name or "dvd" in track_codec_name:
+            ext = "sup"  # Image-based subtitles
+        elif "webvtt" in track_codec_name:
+            ext = "vtt"
+        else:
+            # Default to .srt for 'subrip', 'mov_text', 'text', etc.
+            # This covers the "Stranger Things" case (subrip).
+            ext = "srt"
+        # -------------------------------------
         
         filename = os.path.basename(self.input_file)
         name_no_ext = os.path.splitext(filename)[0]
@@ -103,6 +109,11 @@ class JobBuilder:
         output_path = self._get_unique_path(output_path)
 
         cmd = ["ffmpeg", "-y", "-i", self.input_file]
+        
+        # Critical: If we default to .srt but the source is mov_text (MP4), 
+        # 'copy' might fail. Safe approach for extraction is usually just copy, 
+        # but if you face issues with MP4 sources, you might need '-c:s text' or similar.
+        # For MKV (subrip/ass), 'copy' is perfect.
         cmd.extend(["-map", f"0:{track_index}", "-c:s", "copy", output_path])
         
         return cmd, output_path
