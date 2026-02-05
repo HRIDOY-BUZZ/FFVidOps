@@ -329,6 +329,16 @@ def run_job(config, scan_data):
         
         # Immediate Output Notification (Requirement 2)
         if return_code == 0:
+
+            # --- SUBTITLE SANITIZER ---
+            if output_path.endswith(".srt"):
+                try:
+                    builder.sanitize_srt_file(output_path)
+                    rprint(f"[dim]  ↳ Sanitized SRT for better compatibility[/dim]")
+                except Exception as e:
+                    rprint(f"[red]  ↳ Warning: Failed to sanitize SRT ({e})[/red]")
+            # --- END SANITIZER ---
+
             successful_outputs.append(output_path)
             rprint(f"[bold green]✓ Job {i+1} Finished![/bold green]")
             rprint(f"File saved to: [yellow]{output_path}[/yellow]")

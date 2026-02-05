@@ -69,14 +69,11 @@ class JobBuilder:
         
         base, ext = os.path.splitext(path)
         
-        # Check if it already has _n at the end
         match = re.search(r'_(\d+)$', base)
         if match:
-            # If it has _n, we start counting from n+1
             prefix = base[:match.start()]
             counter = int(match.group(1)) + 1
         else:
-            # Otherwise start with 1
             prefix = base
             counter = 1
             
@@ -90,7 +87,6 @@ class JobBuilder:
         track_index = self.config.get("subtitle_extract_index")
         track_codec_name = self.config.get("subtitle_extract_codec", "unknown").lower()
         
-        # --- SMART EXTENSION LOGIC (FIXED) ---
         if "ass" in track_codec_name or "ssa" in track_codec_name:
             ext = "ass"
         elif "pgs" in track_codec_name or "dvd" in track_codec_name:
@@ -98,10 +94,7 @@ class JobBuilder:
         elif "webvtt" in track_codec_name:
             ext = "vtt"
         else:
-            # Default to .srt for 'subrip', 'mov_text', 'text', etc.
-            # This covers the "Stranger Things" case (subrip).
             ext = "srt"
-        # -------------------------------------
         
         filename = os.path.basename(self.input_file)
         name_no_ext = os.path.splitext(filename)[0]
@@ -109,11 +102,6 @@ class JobBuilder:
         output_path = self._get_unique_path(output_path)
 
         cmd = ["ffmpeg", "-y", "-i", self.input_file]
-        
-        # Critical: If we default to .srt but the source is mov_text (MP4), 
-        # 'copy' might fail. Safe approach for extraction is usually just copy, 
-        # but if you face issues with MP4 sources, you might need '-c:s text' or similar.
-        # For MKV (subrip/ass), 'copy' is perfect.
         cmd.extend(["-map", f"0:{track_index}", "-c:s", "copy", output_path])
         
         return cmd, output_path
@@ -229,3 +217,22 @@ class JobBuilder:
             self.cmd.extend(["-c:s", "mov_text"])
         else:
             self.cmd.extend(["-c:s", "copy"])
+
+def sanitize_srt_file(file_path):
+    if not os.path.exists(file_path):
+        return
+
+    try:
+        with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
+            content = f.read()
+        content = content.replace(r'\N', '\n')
+        content = content.replace(r'\n', '\n')
+        content = re.sub(r'\{.*?\}', '', content)
+
+        with open(file_path, 'w', encoding='utf-8') as f:
+            f.write(content)
+            
+        print(f"[Sanitizer] Cleaned subtitle: {os.path.basename(file_path)}")
+
+    except Exception as e:
+        print(f"[Sanitizer] Warning: Could not sanitize SRT: {e}")
